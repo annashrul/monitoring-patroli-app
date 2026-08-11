@@ -65,18 +65,24 @@ class _LoginScreenState extends State<LoginScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Ikon tameng kuning ala "security control room"
+                  // Logo TS
                   Center(
                     child: Container(
-                      width: 92,
-                      height: 92,
+                      width: 100,
+                      height: 100,
                       decoration: BoxDecoration(
                         color: AppColors.primary.withValues(alpha: 0.12),
                         shape: BoxShape.circle,
                         border: Border.all(color: AppColors.primary, width: 2),
                       ),
-                      child: const Icon(Icons.shield_outlined,
-                          size: 48, color: AppColors.primary),
+                        child: ClipOval(
+                          child: Image.asset(
+                            'logo-ts.png',
+                          width: 80,
+                          height: 80,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 20),

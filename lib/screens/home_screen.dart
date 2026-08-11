@@ -40,6 +40,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _refreshing = false;
   bool _mapReady = false;
   String? _errorMessage;
+  int _colorVersion = 0;
+  final Map<String, Map<String, dynamic>> _otherSatpams = {};
 
   int get _scannedCount => _posts.where((p) => p.isScanned).length;
 
@@ -105,6 +107,49 @@ class _HomeScreenState extends State<HomeScreen> {
     _subs.add(_socket.onShiftChanged.listen((_) {
       _refreshAll();
     }));
+
+    // Admin melepas sesi → auto logout
+    _subs.add(_socket.onSessionReleased.listen((_) {
+      _logout();
+    }));
+
+    // Site berubah → refresh daftar site
+    _subs.add(_socket.onSitesChanged.listen((_) {
+      _refreshSites();
+    }));
+
+    // Admin ubah data user (warna, site) → update lokal
+    _subs.add(_socket.onUserUpdated.listen((data) {
+      debugPrint('🔴 user:updated received: $data');
+      final newColor = data['color']?.toString();
+      if (newColor != null && _user != null) {
+        setState(() {
+          _user = User(
+            id: _user!.id,
+            username: _user!.username,
+            name: _user!.name,
+            role: _user!.role,
+            color: newColor,
+          );
+        });
+        debugPrint('🔴 User color updated to: $newColor');
+        _colorVersion++;
+      }
+    }));
+
+    // Satpam lain di site yang sama — muncul di map
+    _subs.add(_socket.onOtherSatpamLocation.listen((data) {
+      final id = data['id']?.toString();
+      if (id != null && id != _user?.id) {
+        setState(() { _otherSatpams[id] = data; });
+      }
+    }));
+    _subs.add(_socket.onOtherSatpamOffline.listen((data) {
+      final id = data['id']?.toString();
+      if (id != null) {
+        setState(() { _otherSatpams.remove(id); });
+      }
+    }));
   }
 
   Future<void> _loadInitial() async {
@@ -162,17 +207,40 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _refreshSites() async {
+    try {
+      final sites = await _api.getSites();
+      if (!mounted) return;
+      final currentId = _selectedSite?.id;
+      final stillExists = sites.any((s) => s.id == currentId);
+      setState(() {
+        _sites = sites;
+        if (!stillExists) {
+          _selectedSite = sites.isNotEmpty ? sites.first : null;
+          _posts = [];
+        }
+      });
+      if (_selectedSite != null && _posts.isEmpty) {
+        _refreshPosts();
+      }
+    } catch (_) {}
+  }
+
   Future<void> _refreshAll() async {
     setState(() => _refreshing = true);
     try {
-      final shift = await _api.getCurrentShift();
-      List<Post> posts = _posts;
-      if (_selectedSite != null) {
-        posts = await _api.getPosts(_selectedSite!.id);
-      }
+      final results = await Future.wait([
+        _api.getCurrentShift(),
+        _api.getMe(),
+        if (_selectedSite != null) _api.getPosts(_selectedSite!.id),
+      ]);
+      final shift = results[0] as CurrentShift;
+      final user = results[1] as User;
+      final posts = results.length > 2 ? results[2] as List<Post> : _posts;
       if (!mounted) return;
       setState(() {
         _currentShift = shift;
+        _user = user;
         _posts = posts;
       });
     } catch (e) {
@@ -238,18 +306,34 @@ class _HomeScreenState extends State<HomeScreen> {
       _positionSub = Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 3,
+          distanceFilter: 1,
         ),
       ).listen(
         (pos) {
           if (!mounted) return;
           setState(() => _myPosition = pos);
+          if (_socket.isConnected) {
+            try {
+              _socket.emit('location:update', {
+                'latitude': pos.latitude,
+                'longitude': pos.longitude,
+              });
+            } catch (e) {
+              debugPrint('emit location error: $e');
+            }
+          }
         },
         onError: (_) {},
       );
     } catch (_) {
       // GPS tidak tersedia: aplikasi tetap jalan tanpa titik lokasi.
     }
+  }
+
+  Color _parseColor(String hex) {
+    hex = hex.replaceFirst('#', '');
+    if (hex.length == 6) hex = 'FF$hex';
+    return Color(int.parse(hex, radix: 16));
   }
 
   void _goToMyLocation() {
@@ -306,9 +390,16 @@ class _HomeScreenState extends State<HomeScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               children: [
-                Icon(Icons.shield, color: AppColors.primary, size: 20),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child:                   Image.asset('logo-ts.png', fit: BoxFit.cover),
+                  ),
+                ),
                 SizedBox(width: 8),
                 Text('PATROLI'),
               ],
@@ -325,6 +416,24 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
+          ValueListenableBuilder<bool>(
+            valueListenable: _socket.connected,
+            builder: (_, connected, __) {
+              return Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Center(
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: connected ? AppColors.success : AppColors.danger,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Keluar',
             icon: const Icon(Icons.logout, color: AppColors.textMuted),
@@ -453,9 +562,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Stack(
       children: [
-        FlutterMap(
+        Container(
+          color: const Color(0xFF0B0F14),
+          child: FlutterMap(
           mapController: _mapController,
           options: MapOptions(
+            backgroundColor: const Color(0xFF0B0F14),
             initialCenter: initialCenter,
             initialZoom: 17,
             onMapReady: () {
@@ -465,7 +577,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           children: [
             TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              urlTemplate:
+                  'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+              subdomains: const ['a', 'b', 'c', 'd'],
               userAgentPackageName: 'com.patroli.patroli_app',
             ),
             if (site != null && site.polygon.length >= 3)
@@ -473,8 +587,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 polygons: [
                   Polygon(
                     points: site.polygon,
-                    color: Colors.blue.withValues(alpha: 0.15),
-                    borderColor: Colors.blue,
+                    color: AppColors.info.withValues(alpha: 0.15),
+                    borderColor: AppColors.info,
                     borderStrokeWidth: 2,
                   ),
                 ],
@@ -486,9 +600,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       point: p.point,
                       radius: p.radiusM.toDouble(),
                       useRadiusInMeter: true,
-                      color: (p.isScanned ? Colors.green : Colors.red)
+                      color: (p.isScanned ? AppColors.success : AppColors.danger)
                           .withValues(alpha: 0.12),
-                      borderColor: p.isScanned ? Colors.green : Colors.red,
+                      borderColor:
+                          p.isScanned ? AppColors.success : AppColors.danger,
                       borderStrokeWidth: 1.5,
                     )),
                 // Lingkaran akurasi GPS satpam
@@ -497,8 +612,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     point: myPoint,
                     radius: myPos.accuracy.clamp(3, 60).toDouble(),
                     useRadiusInMeter: true,
-                    color: Colors.blue.withValues(alpha: 0.10),
-                    borderColor: Colors.blue.withValues(alpha: 0.35),
+                    color: _parseColor(_user?.color ?? '#3B82F6').withValues(alpha: 0.10),
+                    borderColor: _parseColor(_user?.color ?? '#3B82F6').withValues(alpha: 0.35),
                     borderStrokeWidth: 1,
                   ),
               ],
@@ -509,24 +624,51 @@ class _HomeScreenState extends State<HomeScreen> {
                 // Titik biru lokasi satpam (selalu di atas)
                 if (myPoint != null)
                   Marker(
+                    key: ValueKey('satpam_$_colorVersion'),
                     point: myPoint,
                     width: 22,
                     height: 22,
                     child: Container(
                       decoration: BoxDecoration(
-                        color: Colors.blue,
+                        color: _parseColor(_user?.color ?? '#3B82F6'),
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white, width: 3),
                         boxShadow: const [
-                          BoxShadow(color: Colors.black38, blurRadius: 4),
+                          BoxShadow(color: Colors.black54, blurRadius: 4),
                         ],
                       ),
                     ),
                   ),
+                // Satpam lain di site yang sama
+                ..._otherSatpams.values.map((s) {
+                  final color = _parseColor(s['color']?.toString() ?? '#3B82F6');
+                  final lat = (s['latitude'] as num?)?.toDouble();
+                  final lng = (s['longitude'] as num?)?.toDouble();
+                  if (lat == null || lng == null) return null;
+                  final name = s['name']?.toString() ?? 'Satpam';
+                  return Marker(
+                    point: LatLng(lat, lng),
+                    width: 18,
+                    height: 18,
+                    child: GestureDetector(
+                      onTap: () => _showSnack(name),
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                      ),
+                    ),
+                  );
+                }).whereType<Marker>(),
               ],
             ),
           ],
         ),
+        ), // Container
         // Tombol pusatkan ke lokasi saya
         Positioned(
           right: 12,
@@ -534,6 +676,12 @@ class _HomeScreenState extends State<HomeScreen> {
           child: FloatingActionButton.small(
             heroTag: 'myLocation',
             tooltip: 'Lokasi saya',
+            backgroundColor: AppColors.card,
+            foregroundColor: AppColors.primary,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: AppColors.border, width: 2),
+            ),
             onPressed: myPoint == null ? null : _goToMyLocation,
             child: const Icon(Icons.my_location),
           ),
@@ -543,7 +691,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Marker _buildPostMarker(Post post) {
-    final color = post.isScanned ? Colors.green : Colors.red;
+    final color = post.isScanned ? AppColors.success : AppColors.danger;
     return Marker(
       point: post.point,
       width: 110,
@@ -558,7 +706,7 @@ class _HomeScreenState extends State<HomeScreen> {
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white, width: 2),
               boxShadow: const [
-                BoxShadow(color: Colors.black26, blurRadius: 4),
+                BoxShadow(color: Colors.black54, blurRadius: 4),
               ],
             ),
             padding: const EdgeInsets.all(6),
@@ -572,15 +720,19 @@ class _HomeScreenState extends State<HomeScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.9),
+              color: AppColors.card.withValues(alpha: 0.95),
               borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: AppColors.border),
             ),
             child: Text(
               post.name,
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textPrimary),
             ),
           ),
         ],
@@ -591,7 +743,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildSummary() {
     return Container(
       width: double.infinity,
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      decoration: const BoxDecoration(
+        color: AppColors.sidebar,
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: SafeArea(
         top: false,
@@ -604,16 +759,35 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '$_scannedCount dari ${_posts.length} pos sudah dipatroli',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 16),
+                      // Angka font-extrabold ala mission control
+                      RichText(
+                        text: TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '$_scannedCount',
+                              style: const TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primary,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            TextSpan(
+                              text: ' / ${_posts.length} pos dipatroli',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       if (_user != null)
                         Text(
                           'Petugas: ${_user!.name}',
-                          style:
-                              const TextStyle(fontSize: 12, color: Colors.grey),
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.textMuted),
                         ),
                     ],
                   ),
@@ -627,7 +801,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.refresh),
+                      : const Icon(Icons.refresh, color: AppColors.textMuted),
                 ),
               ],
             ),

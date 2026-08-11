@@ -8,32 +8,44 @@ import '../models.dart';
 
 /// Service REST API (singleton) sesuai CONTRACT.md.
 class ApiService {
-  ApiService._internal() {
-    _dio = Dio(BaseOptions(
-      baseUrl: '$apiBaseUrl/api',
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 15),
-      headers: {'Content-Type': 'application/json'},
-    ));
-
-    // Semua request (selain login) membawa Authorization: Bearer <jwt>.
-    _dio.interceptors.add(InterceptorsWrapper(
-      onRequest: (options, handler) async {
-        final token = await getToken();
-        if (token != null && token.isNotEmpty) {
-          options.headers['Authorization'] = 'Bearer $token';
-        }
-        handler.next(options);
-      },
-    ));
-  }
+  ApiService._internal();
 
   static final ApiService instance = ApiService._internal();
 
-  late final Dio _dio;
+  Dio? _dio;
 
   static const String _keyToken = 'auth_token';
   static const String _keyUser = 'auth_user';
+  static const String _keyDeviceId = 'device_id';
+
+  /// Mendapatkan instance Dio dengan baseUrl terbaru dari RemoteConfig.
+  Dio get dio {
+    final currentBase = '${RemoteConfig.instance.apiBaseUrl}/api';
+    if (_dio == null || _dio!.options.baseUrl != currentBase) {
+      _dio = Dio(
+        BaseOptions(
+          baseUrl: currentBase,
+          connectTimeout: const Duration(seconds: 10),
+          receiveTimeout: const Duration(seconds: 15),
+          headers: {'Content-Type': 'application/json'},
+        ),
+      );
+
+      // Semua request (selain login) membawa Authorization: Bearer <jwt>.
+      _dio!.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) async {
+            final token = await getToken();
+            if (token != null && token.isNotEmpty) {
+              options.headers['Authorization'] = 'Bearer $token';
+            }
+            handler.next(options);
+          },
+        ),
+      );
+    }
+    return _dio!;
+  }
 
   // ---------------------------------------------------------------------------
   // Penyimpanan sesi lokal
@@ -71,13 +83,24 @@ class ApiService {
   // Endpoint
   // ---------------------------------------------------------------------------
 
+  Future<String> _getDeviceId() async {
+    final prefs = await SharedPreferences.getInstance();
+    String? id = prefs.getString(_keyDeviceId);
+    if (id == null || id.isEmpty) {
+      id = '${DateTime.now().millisecondsSinceEpoch}_${(DateTime.now().microsecondsSinceEpoch % 100000)}';
+      await prefs.setString(_keyDeviceId, id);
+    }
+    return id;
+  }
+
   /// POST /api/auth/login → { token, user }
   Future<User> login(String username, String password) async {
     try {
-      final res = await _dio.post('/auth/login', data: {
-        'username': username,
-        'password': password,
-      });
+      final deviceId = await _getDeviceId();
+      final res = await dio.post(
+        '/auth/login',
+        data: {'username': username, 'password': password, 'device_id': deviceId},
+      );
       final data = res.data['data'] as Map<String, dynamic>;
       final token = data['token']?.toString() ?? '';
       final user = User.fromJson(data['user'] as Map<String, dynamic>);
@@ -88,14 +111,23 @@ class ApiService {
     }
   }
 
+  /// GET /api/auth/me → data user terbaru (warna, site)
+  Future<User> getMe() async {
+    try {
+      final res = await dio.get('/auth/me');
+      final data = res.data['data'] as Map<String, dynamic>;
+      return User.fromJson(data);
+    } on DioException catch (e) {
+      throw Exception(_extractMessage(e, fallback: 'Gagal memuat data user'));
+    }
+  }
+
   /// GET /api/sites
   Future<List<Site>> getSites() async {
     try {
-      final res = await _dio.get('/sites');
+      final res = await dio.get('/sites');
       final list = (res.data['data'] as List<dynamic>?) ?? const [];
-      return list
-          .map((e) => Site.fromJson(e as Map<String, dynamic>))
-          .toList();
+      return list.map((e) => Site.fromJson(e as Map<String, dynamic>)).toList();
     } on DioException catch (e) {
       throw Exception(_extractMessage(e, fallback: 'Gagal memuat data site'));
     }
@@ -104,11 +136,9 @@ class ApiService {
   /// GET /api/sites/:siteId/posts
   Future<List<Post>> getPosts(String siteId) async {
     try {
-      final res = await _dio.get('/sites/$siteId/posts');
+      final res = await dio.get('/sites/$siteId/posts');
       final list = (res.data['data'] as List<dynamic>?) ?? const [];
-      return list
-          .map((e) => Post.fromJson(e as Map<String, dynamic>))
-          .toList();
+      return list.map((e) => Post.fromJson(e as Map<String, dynamic>)).toList();
     } on DioException catch (e) {
       throw Exception(_extractMessage(e, fallback: 'Gagal memuat data pos'));
     }
@@ -117,22 +147,20 @@ class ApiService {
   /// GET /api/shifts/current → { shift, period }
   Future<CurrentShift> getCurrentShift() async {
     try {
-      final res = await _dio.get('/shifts/current');
+      final res = await dio.get('/shifts/current');
       return CurrentShift.fromJson(res.data['data'] as Map<String, dynamic>);
     } on DioException catch (e) {
-      throw Exception(
-          _extractMessage(e, fallback: 'Gagal memuat shift aktif'));
+      throw Exception(_extractMessage(e, fallback: 'Gagal memuat shift aktif'));
     }
   }
 
   /// POST /api/scan  body { qr_token, latitude, longitude }
   Future<ScanResult> scan(String qrToken, double lat, double lng) async {
     try {
-      final res = await _dio.post('/scan', data: {
-        'qr_token': qrToken,
-        'latitude': lat,
-        'longitude': lng,
-      });
+      final res = await dio.post(
+        '/scan',
+        data: {'qr_token': qrToken, 'latitude': lat, 'longitude': lng},
+      );
       return ScanResult.fromJson(res.data['data'] as Map<String, dynamic>);
     } on DioException catch (e) {
       throw Exception(_extractMessage(e, fallback: 'Scan gagal'));
@@ -145,7 +173,7 @@ class ApiService {
       final form = FormData.fromMap({
         'foto': await MultipartFile.fromFile(filePath),
       });
-      final res = await _dio.post(
+      final res = await dio.post(
         '/upload/foto',
         data: form,
         options: Options(contentType: 'multipart/form-data'),
@@ -165,12 +193,15 @@ class ApiService {
     String? fotoUrl,
   }) async {
     try {
-      await _dio.put('/scan-logs/$scanLogId/report', data: {
-        'kondisi': kondisi,
-        'checklist': checklist,
-        'catatan': catatan,
-        'foto_url': fotoUrl,
-      });
+      await dio.put(
+        '/scan-logs/$scanLogId/report',
+        data: {
+          'kondisi': kondisi,
+          'checklist': checklist,
+          'catatan': catatan,
+          'foto_url': fotoUrl,
+        },
+      );
     } on DioException catch (e) {
       throw Exception(_extractMessage(e, fallback: 'Gagal menyimpan laporan'));
     }

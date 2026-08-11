@@ -1,20 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'config.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/api_service.dart';
 import 'theme.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Ambil base URL API dari Supabase (tabel app_config).
+  await RemoteConfig.instance.init();
   // Status bar & nav bar mengikuti tema gelap (UI.md: Dark Tactical).
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.light,
-    systemNavigationBarColor: AppColors.background,
-    systemNavigationBarIconBrightness: Brightness.light,
-  ));
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      systemNavigationBarColor: AppColors.background,
+      systemNavigationBarIconBrightness: Brightness.light,
+    ),
+  );
   runApp(const PatroliApp());
 }
 
@@ -52,10 +58,9 @@ class _SplashGateState extends State<SplashGate> {
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) =>
-            (token != null && token.isNotEmpty)
-                ? const HomeScreen()
-                : const LoginScreen(),
+        builder: (_) => (token != null && token.isNotEmpty)
+            ? const HomeScreen()
+            : const LoginScreen(),
       ),
     );
   }

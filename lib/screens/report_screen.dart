@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../models.dart';
 import '../services/api_service.dart';
+import '../theme.dart';
 
 class _ChecklistItem {
   final String item;
@@ -101,7 +102,7 @@ class _ReportScreenState extends State<ReportScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Laporan patroli terkirim'),
-          backgroundColor: Colors.green,
+          backgroundColor: AppColors.success,
         ),
       );
       Navigator.of(context).pop(true);
@@ -141,30 +142,35 @@ class _ReportScreenState extends State<ReportScreen> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.red.shade200),
+                  color: AppColors.danger.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color: AppColors.danger.withValues(alpha: 0.5)),
                 ),
                 child: Text(_error!,
-                    style: TextStyle(color: Colors.red.shade800),
+                    style: const TextStyle(
+                        color: AppColors.danger, fontWeight: FontWeight.w600),
                     textAlign: TextAlign.center),
               ),
             ],
             const SizedBox(height: 24),
-            FilledButton.icon(
+            BrutalButton(
               onPressed: _submitting ? null : _submit,
-              icon: _submitting
+              child: _submitting
                   ? const SizedBox(
-                      width: 18,
-                      height: 18,
+                      width: 22,
+                      height: 22,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
+                          strokeWidth: 2.5, color: Colors.black),
                     )
-                  : const Icon(Icons.send),
-              label: Text(_submitting ? 'Mengirim...' : 'KIRIM LAPORAN'),
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
+                  : const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.send, size: 20),
+                        SizedBox(width: 8),
+                        Text('KIRIM LAPORAN'),
+                      ],
+                    ),
             ),
             TextButton(
               onPressed:
@@ -181,21 +187,21 @@ class _ReportScreenState extends State<ReportScreen> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.green.shade50,
+        color: AppColors.success.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.green.shade300),
+        border: Border.all(color: AppColors.success.withValues(alpha: 0.6)),
       ),
       child: Row(
         children: [
-          Icon(Icons.check_circle, color: Colors.green.shade700, size: 36),
+          const Icon(Icons.check_circle, color: AppColors.success, size: 36),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Scan berhasil dicatat',
+                const Text('Scan berhasil dicatat',
                     style: TextStyle(
-                        color: Colors.green.shade800,
+                        color: AppColors.success,
                         fontWeight: FontWeight.bold)),
                 Text(scan.postName,
                     style: const TextStyle(
@@ -203,7 +209,8 @@ class _ReportScreenState extends State<ReportScreen> {
                 Text(
                   'Jarak ke pos: ${scan.distanceM.toStringAsFixed(0)} m'
                   '${scan.alreadyScanned ? ' • sudah dipatroli shift ini' : ''}',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.textMuted),
                 ),
               ],
             ),
@@ -215,9 +222,9 @@ class _ReportScreenState extends State<ReportScreen> {
 
   Widget _buildKondisiSelector() {
     const options = [
-      ('aman', 'Aman', Icons.check_circle_outline, Colors.green),
-      ('temuan', 'Temuan', Icons.warning_amber_outlined, Colors.orange),
-      ('darurat', 'Darurat', Icons.report_outlined, Colors.red),
+      ('aman', 'Aman', Icons.check_circle_outline, AppColors.success),
+      ('temuan', 'Temuan', Icons.warning_amber_outlined, AppColors.warning),
+      ('darurat', 'Darurat', Icons.report_outlined, AppColors.danger),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -240,12 +247,12 @@ class _ReportScreenState extends State<ReportScreen> {
                       decoration: BoxDecoration(
                         color: _kondisi == value
                             ? color.withValues(alpha: 0.12)
-                            : Colors.grey.shade100,
+                            : AppColors.sidebar,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: _kondisi == value
                               ? color
-                              : Colors.grey.shade300,
+                              : AppColors.border,
                           width: _kondisi == value ? 2 : 1,
                         ),
                       ),
@@ -254,7 +261,7 @@ class _ReportScreenState extends State<ReportScreen> {
                           Icon(icon,
                               color: _kondisi == value
                                   ? color
-                                  : Colors.grey.shade500),
+                                  : AppColors.textMuted),
                           const SizedBox(height: 4),
                           Text(
                             label,
@@ -263,7 +270,7 @@ class _ReportScreenState extends State<ReportScreen> {
                               fontWeight: FontWeight.bold,
                               color: _kondisi == value
                                   ? color
-                                  : Colors.grey.shade600,
+                                  : AppColors.textMuted,
                             ),
                           ),
                         ],
@@ -285,8 +292,8 @@ class _ReportScreenState extends State<ReportScreen> {
         const Text('CHECKLIST PEMERIKSAAN',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
         const SizedBox(height: 4),
-        Text('Hilangkan centang jika ada masalah',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+        const Text('Hilangkan centang jika ada masalah',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
         Card(
           margin: const EdgeInsets.only(top: 8),
           child: Column(
@@ -324,7 +331,6 @@ class _ReportScreenState extends State<ReportScreen> {
             hintText: wajib
                 ? 'Jelaskan temuan/kejadian di pos ini...'
                 : 'Catatan tambahan (jika ada)...',
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
       ],

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
 import '../config.dart';
@@ -15,12 +16,24 @@ class SocketService {
 
   io.Socket? _socket;
   String? _token;
+  final ValueNotifier<bool> connected = ValueNotifier(false);
 
   final _postScannedController =
       StreamController<Map<String, dynamic>>.broadcast();
   final _postsChangedController =
       StreamController<Map<String, dynamic>>.broadcast();
   final _shiftChangedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  final _sessionReleasedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final _sitesChangedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final _userUpdatedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final _otherSatpamLocationController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final _otherSatpamOfflineController =
       StreamController<Map<String, dynamic>>.broadcast();
 
   /// { post_id, site_id, scanned_at, scanned_by: {id, name}, already_scanned }
@@ -32,7 +45,26 @@ class SocketService {
   /// { shift, period }
   Stream<Map<String, dynamic>> get onShiftChanged => _shiftChangedController.stream;
 
+  /// session direlease admin, client harus logout
+  Stream<Map<String, dynamic>> get onSessionReleased => _sessionReleasedController.stream;
+
+  /// site berubah (create/update/delete/toggle active)
+  Stream<Map<String, dynamic>> get onSitesChanged => _sitesChangedController.stream;
+
+  /// user diupdate admin (color, site_id, etc)
+  Stream<Map<String, dynamic>> get onUserUpdated => _userUpdatedController.stream;
+
+  /// lokasi satpam lain di site yang sama
+  Stream<Map<String, dynamic>> get onOtherSatpamLocation => _otherSatpamLocationController.stream;
+
+  /// satpam lain offline
+  Stream<Map<String, dynamic>> get onOtherSatpamOffline => _otherSatpamOfflineController.stream;
+
   bool get isConnected => _socket?.connected ?? false;
+
+  void emit(String event, Map<String, dynamic> data) {
+    _socket?.emit(event, data);
+  }
 
   void connect(String token) {
     // Koneksi ulang jika token berbeda; abaikan jika sudah tersambung.
@@ -65,9 +97,37 @@ class SocketService {
         _shiftChangedController.add(Map<String, dynamic>.from(data));
       }
     });
+    _socket!.on('session:released', (data) {
+      if (data is Map) {
+        _sessionReleasedController.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _socket!.on('sites:changed', (data) {
+      if (data is Map) {
+        _sitesChangedController.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _socket!.on('user:updated', (data) {
+      if (data is Map) {
+        _userUpdatedController.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _socket!.on('satpam:otherLocation', (data) {
+      if (data is Map) {
+        _otherSatpamLocationController.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _socket!.on('satpam:otherOffline', (data) {
+      if (data is Map) {
+        _otherSatpamOfflineController.add(Map<String, dynamic>.from(data));
+      }
+    });
+    _socket!.on('connect', (_) => connected.value = true);
+    _socket!.on('disconnect', (_) => connected.value = false);
   }
 
   void disconnect() {
+    connected.value = false;
     _socket?.dispose();
     _socket = null;
     _token = null;

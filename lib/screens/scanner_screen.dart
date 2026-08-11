@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../services/api_service.dart';
+import '../theme.dart';
 import 'report_screen.dart';
 
 class ScannerScreen extends StatefulWidget {
@@ -187,13 +188,13 @@ class _ScannerScreenState extends State<ScannerScreen> {
               ],
             ),
           ),
-          // Bingkai kotak bidik.
+          // Bingkai kotak bidik (kuning aksen tema).
           Center(
             child: Container(
               width: scanArea,
               height: scanArea,
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.greenAccent, width: 3),
+                border: Border.all(color: AppColors.primary, width: 3),
                 borderRadius: BorderRadius.circular(16),
               ),
             ),
@@ -206,7 +207,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
             child: Column(
               children: [
                 if (_processing) ...[
-                  const CircularProgressIndicator(color: Colors.white),
+                  const CircularProgressIndicator(color: AppColors.primary),
                   const SizedBox(height: 12),
                   const Text(
                     'Memproses scan...',

@@ -7,12 +7,14 @@ class User {
   final String username;
   final String name;
   final String role;
+  final String color;
 
   User({
     required this.id,
     required this.username,
     required this.name,
     required this.role,
+    this.color = '#3B82F6',
   });
 
   factory User.fromJson(Map<String, dynamic> json) => User(
@@ -20,6 +22,7 @@ class User {
         username: json['username']?.toString() ?? '',
         name: json['name']?.toString() ?? '',
         role: json['role']?.toString() ?? '',
+        color: json['color']?.toString() ?? '#3B82F6',
       );
 
   Map<String, dynamic> toJson() => {
@@ -27,6 +30,7 @@ class User {
         'username': username,
         'name': name,
         'role': role,
+        'color': color,
       };
 }
 
