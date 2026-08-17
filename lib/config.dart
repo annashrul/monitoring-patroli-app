@@ -10,6 +10,13 @@ const String _supabaseAnonKey =
 const String _fallbackBaseUrl =
     'https://monitoring-patroli-backend.onrender.com';
 
+/// Konfigurasi MQTT (HiveMQ Cloud) — untuk live tracking lokasi satpam.
+const String mqttHost = 'b1d6e3472357440fbe31591a8c65ccf7.s1.eu.hivemq.cloud';
+const int mqttPort = 8883;
+const String mqttUsername = 'tsp';
+const String mqttPassword = 'Acuy040697!@';
+const String mqttTopicPrefix = 'patroli/satpam';
+
 /// Key untuk SharedPreferences.
 const String _prefKeyApiBaseUrl = 'remote_api_base_url';
 

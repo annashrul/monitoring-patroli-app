@@ -22,6 +22,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
   );
 
   bool _processing = false;
+  double? _gpsAccuracy;
   DateTime _lastInvalidSnack = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
@@ -60,7 +61,10 @@ class _ScannerScreenState extends State<ScannerScreen> {
       return;
     }
 
-    setState(() => _processing = true);
+    setState(() {
+      _processing = true;
+      _gpsAccuracy = null;
+    });
     await _controller.stop();
 
     try {
@@ -108,17 +112,65 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
 
     try {
-      return await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 15),
-        ),
-      );
+      return await _getAccuratePosition();
     } on TimeoutException {
-      throw Exception('Gagal mendapatkan lokasi GPS (timeout). '
+      throw Exception('Gagal mendapatkan lokasi GPS yang akurat (timeout). '
           'Pastikan Anda berada di area terbuka.');
     } catch (e) {
       throw Exception('Gagal mendapatkan lokasi GPS: $e');
+    }
+  }
+
+  /// Tunggu sampai GPS memberikan akurasi yang cukup baik, lalu pakai posisi
+  /// itu untuk validasi radius. `getCurrentPosition` hanya mengembalikan fix
+  /// pertama (sering meleset 5-15 m), sehingga radius kecil seperti 10 m bisa
+  /// menolak scan walau posisi sebenarnya sudah dekat.
+  Future<Position> _getAccuratePosition() async {
+    const maxAccuracyM = 8.0;
+    const timeout = Duration(seconds: 20);
+
+    final completer = Completer<Position>();
+    StreamSubscription<Position>? sub;
+    Position? fallback;
+
+    sub = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.best,
+        distanceFilter: 0,
+      ),
+    ).listen(
+      (pos) {
+        // Fix pertama disimpan sebagai cadangan bila akurasi tak pernah cukup.
+        fallback ??= pos;
+        if (pos.accuracy <= 0) return;
+        if (mounted) setState(() => _gpsAccuracy = pos.accuracy);
+        if (pos.accuracy <= maxAccuracyM && !completer.isCompleted) {
+          completer.complete(pos);
+        }
+      },
+      onError: (Object e) {
+        if (!completer.isCompleted) {
+          completer.completeError(
+            Exception('Gagal mendapatkan lokasi GPS: $e'),
+          );
+        }
+      },
+    );
+
+    Timer(timeout, () {
+      if (!completer.isCompleted) {
+        if (fallback != null) {
+          completer.complete(fallback!);
+        } else {
+          completer.completeError(TimeoutException('Lokasi GPS timeout'));
+        }
+      }
+    });
+
+    try {
+      return await completer.future;
+    } finally {
+      await sub.cancel();
     }
   }
 
@@ -213,6 +265,18 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     'Memproses scan...',
                     style: TextStyle(color: Colors.white),
                   ),
+                  if (_gpsAccuracy != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Akurasi GPS: ±${_gpsAccuracy!.round()} m',
+                      style: TextStyle(
+                        color: _gpsAccuracy! <= 8
+                            ? const Color(0xFF4ADE80)
+                            : const Color(0xFFFACC15),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
                 ] else
                   const Text(
                     'Arahkan kamera ke QR code pada pos',

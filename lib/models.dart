@@ -86,9 +86,10 @@ class Post {
   final double lat;
   final double lng;
   final int radiusM;
+  final int intervalMinutes;
   final bool isActive;
 
-  /// "pending" (MERAH) atau "scanned" (HIJAU)
+  /// "green" / "yellow" / "red"
   String status;
   LastScan? lastScan;
 
@@ -99,6 +100,7 @@ class Post {
     required this.lat,
     required this.lng,
     required this.radiusM,
+    required this.intervalMinutes,
     required this.isActive,
     required this.status,
     this.lastScan,
@@ -106,7 +108,18 @@ class Post {
 
   LatLng get point => LatLng(lat, lng);
 
-  bool get isScanned => status == 'scanned';
+  bool get isScanned => currentStatus == 'green';
+
+  /// Status yang dihitung ulang setiap kali diakses (berdasarkan waktu sekarang)
+  String get currentStatus {
+    final scan = lastScan;
+    if (scan == null || scan.scannedAt == null) return 'red';
+    final elapsed = DateTime.now().difference(scan.scannedAt!);
+    final interval = Duration(minutes: intervalMinutes);
+    if (elapsed < interval) return 'green';
+    if (elapsed < interval * 2) return 'yellow';
+    return 'red';
+  }
 
   factory Post.fromJson(Map<String, dynamic> json) => Post(
         id: json['id']?.toString() ?? '',
@@ -115,35 +128,12 @@ class Post {
         lat: (json['latitude'] as num?)?.toDouble() ?? 0,
         lng: (json['longitude'] as num?)?.toDouble() ?? 0,
         radiusM: (json['radius_m'] as num?)?.toInt() ?? 0,
+        intervalMinutes: (json['interval_minutes'] as num?)?.toInt() ?? 120,
         isActive: json['is_active'] == true,
-        status: json['status']?.toString() ?? 'pending',
+        status: json['status']?.toString() ?? 'red',
         lastScan: json['last_scan'] != null
             ? LastScan.fromJson(json['last_scan'] as Map<String, dynamic>)
             : null,
-      );
-}
-
-class Shift {
-  final String id;
-  final String name;
-  final String startTime; // "HH:MM"
-  final String endTime; // "HH:MM"
-  final bool isActive;
-
-  Shift({
-    required this.id,
-    required this.name,
-    required this.startTime,
-    required this.endTime,
-    required this.isActive,
-  });
-
-  factory Shift.fromJson(Map<String, dynamic> json) => Shift(
-        id: json['id']?.toString() ?? '',
-        name: json['name']?.toString() ?? '',
-        startTime: json['start_time']?.toString() ?? '',
-        endTime: json['end_time']?.toString() ?? '',
-        isActive: json['is_active'] == true,
       );
 }
 
@@ -153,6 +143,10 @@ class ScanResult {
   final String scanLogId;
   final String postId;
   final String postName;
+  final String? siteId;
+  final String? siteName;
+  final double? latitude;
+  final double? longitude;
   final DateTime? scannedAt;
   final double distanceM;
   final bool alreadyScanned;
@@ -162,6 +156,10 @@ class ScanResult {
     required this.scanLogId,
     required this.postId,
     required this.postName,
+    this.siteId,
+    this.siteName,
+    this.latitude,
+    this.longitude,
     this.scannedAt,
     required this.distanceM,
     required this.alreadyScanned,
@@ -172,6 +170,10 @@ class ScanResult {
         scanLogId: json['scan_log_id']?.toString() ?? '',
         postId: json['post_id']?.toString() ?? '',
         postName: json['post_name']?.toString() ?? '',
+        siteId: json['site_id']?.toString(),
+        siteName: json['site_name']?.toString(),
+        latitude: (json['latitude'] as num?)?.toDouble(),
+        longitude: (json['longitude'] as num?)?.toDouble(),
         scannedAt: json['scanned_at'] != null
             ? DateTime.tryParse(json['scanned_at'].toString())
             : null,
@@ -179,26 +181,4 @@ class ScanResult {
         alreadyScanned: json['already_scanned'] == true,
         message: json['message']?.toString() ?? '',
       );
-}
-
-/// Response dari GET /api/shifts/current.
-class CurrentShift {
-  final Shift? shift;
-  final DateTime? periodStart;
-  final DateTime? periodEnd;
-
-  CurrentShift({this.shift, this.periodStart, this.periodEnd});
-
-  factory CurrentShift.fromJson(Map<String, dynamic> json) {
-    final period = json['period'] as Map<String, dynamic>?;
-    return CurrentShift(
-      shift: json['shift'] != null
-          ? Shift.fromJson(json['shift'] as Map<String, dynamic>)
-          : null,
-      periodStart:
-          period?['start'] != null ? DateTime.tryParse(period!['start'].toString()) : null,
-      periodEnd:
-          period?['end'] != null ? DateTime.tryParse(period!['end'].toString()) : null,
-    );
-  }
 }

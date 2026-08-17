@@ -122,6 +122,16 @@ class ApiService {
     }
   }
 
+  /// GET /api/config/status-labels → { green, yellow, red }
+  Future<Map<String, dynamic>> getStatusLabels() async {
+    try {
+      final res = await dio.get('/config/status-labels');
+      return Map<String, dynamic>.from(res.data['data'] as Map);
+    } catch (_) {
+      return {'green': {'label': 'Aman', 'color': '#16a34a'}, 'yellow': {'label': 'Scan Ulang', 'color': '#f59e0b'}, 'red': {'label': 'Belum', 'color': '#dc2626'}};
+    }
+  }
+
   /// GET /api/sites
   Future<List<Site>> getSites() async {
     try {
@@ -133,6 +143,46 @@ class ApiService {
     }
   }
 
+  /// POST /api/findings → simpan laporan finding
+  Future<Map<String, dynamic>> createFinding({String? siteId, double? lat, double? lng, required String category, required String description}) async {
+    try {
+      final res = await dio.post('/findings', data: {'site_id': siteId, 'latitude': lat, 'longitude': lng, 'category': category, 'description': description});
+      return Map<String, dynamic>.from(res.data['data'] as Map);
+    } on DioException catch (e) {
+      throw Exception(_extractMessage(e, fallback: 'Gagal menyimpan finding'));
+    }
+  }
+
+  /// POST /api/findings/:id/photo — upload foto (multipart)
+  Future<String> uploadFindingPhoto(String findingId, String filePath) async {
+    try {
+      final bytes = await MultipartFile.fromFile(filePath);
+      final formData = FormData.fromMap({'foto': bytes});
+      final res = await dio.post('/findings/$findingId/photo', data: formData);
+      return res.data['data']['photo_url']?.toString() ?? '';
+    } on DioException catch (e) {
+      throw Exception(_extractMessage(e, fallback: 'Gagal upload foto'));
+    }
+  }
+
+  /// GET /api/findings/:id/whatsapp → WhatsApp share link
+  Future<String> getFindingWhatsAppUrl(String findingId) async {
+    try {
+      final res = await dio.get('/findings/$findingId/whatsapp');
+      return res.data['data']['whatsapp_url']?.toString() ?? '';
+    } on DioException catch (e) {
+      throw Exception(_extractMessage(e, fallback: 'Gagal generate WhatsApp link'));
+    }
+  }
+
+  /// GET /api/checklist-items?post_id=
+  Future<List<Map<String, dynamic>>> getChecklistItems(String postId) async {
+    try {
+      final res = await dio.get('/checklist-items', queryParameters: {'post_id': postId});
+      return List<Map<String, dynamic>>.from((res.data['data'] as List?) ?? []);
+    } on DioException catch (_) { return []; }
+  }
+
   /// GET /api/sites/:siteId/posts
   Future<List<Post>> getPosts(String siteId) async {
     try {
@@ -141,16 +191,6 @@ class ApiService {
       return list.map((e) => Post.fromJson(e as Map<String, dynamic>)).toList();
     } on DioException catch (e) {
       throw Exception(_extractMessage(e, fallback: 'Gagal memuat data pos'));
-    }
-  }
-
-  /// GET /api/shifts/current → { shift, period }
-  Future<CurrentShift> getCurrentShift() async {
-    try {
-      final res = await dio.get('/shifts/current');
-      return CurrentShift.fromJson(res.data['data'] as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw Exception(_extractMessage(e, fallback: 'Gagal memuat shift aktif'));
     }
   }
 

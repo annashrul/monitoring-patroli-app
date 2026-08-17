@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 
 import '../models.dart';
 import '../services/api_service.dart';
@@ -25,26 +27,37 @@ class ReportScreen extends StatefulWidget {
 }
 
 class _ReportScreenState extends State<ReportScreen> {
-  static const List<String> _defaultChecklist = [
-    'Penerangan/lampu normal',
-    'Pintu, jendela & pagar aman',
-    'Tidak ada kebocoran/kerusakan',
-    'Peralatan & APAR kondisi baik',
-    'Tidak ada orang/barang mencurigakan',
-    'Area bersih & rapi',
-  ];
-
   final ApiService _api = ApiService.instance;
   final TextEditingController _catatanCtrl = TextEditingController();
   final ImagePicker _picker = ImagePicker();
 
-  late final List<_ChecklistItem> _checklist =
-      _defaultChecklist.map((e) => _ChecklistItem(e)).toList();
+  List<_ChecklistItem> _checklist = [];
+  bool _loadingChecklist = true;
 
   String _kondisi = 'aman';
   XFile? _foto;
   bool _submitting = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchChecklist();
+  }
+
+  Future<void> _fetchChecklist() async {
+    final postId = widget.scan.postId;
+    try {
+      final items = await _api.getChecklistItems(postId);
+      if (!mounted) return;
+      setState(() {
+        _checklist = items.map((e) => _ChecklistItem((e['item'] ?? '').toString())).toList();
+        _loadingChecklist = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingChecklist = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -59,10 +72,89 @@ class _ReportScreenState extends State<ReportScreen> {
         maxWidth: 1280,
         imageQuality: 70,
       );
-      if (x != null && mounted) setState(() => _foto = x);
+      if (x != null && mounted) {
+        final watermarked = await _applyWatermark(x.path);
+        if (watermarked != null && mounted) {
+          setState(() => _foto = XFile(watermarked));
+        }
+      }
     } catch (_) {
       // kamera dibatalkan / gagal dibuka: abaikan
     }
+  }
+
+  /// Tambahkan watermark (nama site, nama pos, koordinat, jam) ke foto bukti.
+  Future<String?> _applyWatermark(String inputPath) async {
+    try {
+      final bytes = await File(inputPath).readAsBytes();
+      final decoded = img.decodeImage(bytes);
+      if (decoded == null) return null;
+
+      final now = DateTime.now();
+      final timeText = DateFormat('dd/MM/yyyy HH:mm:ss').format(now);
+      final siteText = 'Site: ${widget.scan.siteName ?? '-'}';
+      final postText = 'Pos: ${widget.scan.postName}';
+      final coordText = (widget.scan.latitude != null &&
+              widget.scan.longitude != null)
+          ? '${widget.scan.latitude!.toStringAsFixed(6)}, ${widget.scan.longitude!.toStringAsFixed(6)}'
+          : '';
+
+      final image = decoded.convert(numChannels: 4);
+      final font = img.arial14;
+      const margin = 8;
+      final lineHeight = (font.characters[0x41]?.height ?? 14) + 4;
+
+      // Kotak semi-transparan hitam di kanan bawah.
+      final lines = [siteText, postText, coordText, timeText];
+      final maxWidth = lines
+          .map(_measureText)
+          .reduce((a, b) => a > b ? a : b);
+      final boxW = maxWidth + margin * 2;
+      final boxH = lineHeight * lines.length + margin * 2;
+      final boxX = image.width - boxW - margin;
+      final boxY = image.height - boxH - margin;
+
+      img.fillRect(
+        image,
+        x1: boxX,
+        y1: boxY,
+        x2: boxX + boxW,
+        y2: boxY + boxH,
+        color: img.ColorRgba8(0, 0, 0, 150),
+        radius: 6,
+      );
+
+      var y = boxY + margin;
+      for (final line in lines) {
+        img.drawString(
+          image,
+          line,
+          font: font,
+          x: boxX + margin,
+          y: y,
+          color: img.ColorRgba8(255, 255, 255, 255),
+        );
+        y += lineHeight;
+      }
+
+      final out = File(
+        '${inputPath}_wm.jpg',
+      );
+      await out.writeAsBytes(img.encodeJpg(image, quality: 85));
+      return out.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Lebar teks (piksel) memakai font bitmap arial14.
+  int _measureText(String text) {
+    final font = img.arial14;
+    var width = 0;
+    for (final c in text.codeUnits) {
+      width += font.characterXAdvance(String.fromCharCode(c));
+    }
+    return width;
   }
 
   void _onToggleChecklist(_ChecklistItem item, bool? value) {
@@ -78,6 +170,10 @@ class _ReportScreenState extends State<ReportScreen> {
     if (_kondisi != 'aman' && catatan.isEmpty) {
       setState(
           () => _error = 'Catatan wajib diisi jika kondisi bukan "Aman".');
+      return;
+    }
+    if (_foto == null) {
+      setState(() => _error = 'Foto bukti wajib diambil.');
       return;
     }
 
@@ -341,7 +437,7 @@ class _ReportScreenState extends State<ReportScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('FOTO BUKTI (opsional)',
+        const Text('FOTO BUKTI *',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
         const SizedBox(height: 8),
         if (_foto != null)

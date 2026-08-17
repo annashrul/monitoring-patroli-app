@@ -20,11 +20,10 @@ class SocketService {
 
   final _postScannedController =
       StreamController<Map<String, dynamic>>.broadcast();
+  final _postReportedController =
+      StreamController<Map<String, dynamic>>.broadcast();
   final _postsChangedController =
       StreamController<Map<String, dynamic>>.broadcast();
-  final _shiftChangedController =
-      StreamController<Map<String, dynamic>>.broadcast();
-
   final _sessionReleasedController =
       StreamController<Map<String, dynamic>>.broadcast();
   final _sitesChangedController =
@@ -39,11 +38,12 @@ class SocketService {
   /// { post_id, site_id, scanned_at, scanned_by: {id, name}, already_scanned }
   Stream<Map<String, dynamic>> get onPostScanned => _postScannedController.stream;
 
+  /// { post_id, site_id, scanned_at, scanned_by: {id, name} }
+  Stream<Map<String, dynamic>> get onPostReported =>
+      _postReportedController.stream;
+
   /// { site_id }
   Stream<Map<String, dynamic>> get onPostsChanged => _postsChangedController.stream;
-
-  /// { shift, period }
-  Stream<Map<String, dynamic>> get onShiftChanged => _shiftChangedController.stream;
 
   /// session direlease admin, client harus logout
   Stream<Map<String, dynamic>> get onSessionReleased => _sessionReleasedController.stream;
@@ -87,14 +87,14 @@ class SocketService {
         _postScannedController.add(Map<String, dynamic>.from(data));
       }
     });
+    _socket!.on('post:reported', (data) {
+      if (data is Map) {
+        _postReportedController.add(Map<String, dynamic>.from(data));
+      }
+    });
     _socket!.on('posts:changed', (data) {
       if (data is Map) {
         _postsChangedController.add(Map<String, dynamic>.from(data));
-      }
-    });
-    _socket!.on('shift:changed', (data) {
-      if (data is Map) {
-        _shiftChangedController.add(Map<String, dynamic>.from(data));
       }
     });
     _socket!.on('session:released', (data) {
