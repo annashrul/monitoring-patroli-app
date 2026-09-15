@@ -374,6 +374,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 pos.longitude,
                 _user?.name ?? 'Satpam',
                 _user?.color ?? '#3B82F6',
+                accuracy: pos.accuracy,
               );
             } catch (e) {
               debugPrint('publish location error: $e');
@@ -641,6 +642,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Banner yang memberitahu satpam apakah sudah masuk radius suatu pos.
+  /// Jarak ditampilkan dari fix GPS perangkat ini sendiri — akurasi GPS juga
+  /// ditampilkan agar kualitas fix terlihat (2 HP di tempat sama bisa beda fix).
   Widget _buildRadiusBanner() {
     final pos = _myPosition;
     if (pos == null) {
@@ -652,11 +655,15 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
+    final accuracyText =
+        pos.accuracy > 0 ? 'Akurasi GPS: ±${pos.accuracy.round()} m' : null;
+
     final nearest = _findNearestInRadius();
     if (nearest == null) {
       return _radiusBanner(
         icon: Icons.location_off_outlined,
         text: 'Anda belum berada di dalam radius pos mana pun',
+        subtitle: accuracyText,
         color: AppColors.danger,
         borderColor: AppColors.danger,
       );
@@ -666,7 +673,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final distance = _distanceMeters(myPoint, nearest.point);
     return _radiusBanner(
       icon: Icons.check_circle_outline,
-      text: 'Sudah dalam radius "${nearest.name}" (±${distance.round()} m dari pos)',
+      text:
+          'Sudah dalam radius "${nearest.name}" (±${distance.round()} m dari pos)',
+      subtitle: accuracyText,
       color: AppColors.success,
       borderColor: AppColors.success,
     );
@@ -675,6 +684,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _radiusBanner({
     required IconData icon,
     required String text,
+    String? subtitle,
     required Color color,
     required Color borderColor,
   }) {
@@ -692,13 +702,30 @@ class _HomeScreenState extends State<HomeScreen> {
           Icon(icon, color: color, size: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                color: color,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  text,
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      color: color.withValues(alpha: 0.8),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ],

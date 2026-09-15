@@ -74,7 +74,16 @@ class MqttService {
   }
 
   /// Publish lokasi satpam saat ini.
-  void publishLocation(double latitude, double longitude, String name, String color) {
+  ///
+  /// [accuracy] (meter) ikut dikirim agar sisi penerima (web admin) bisa
+  /// menahan marker saat akurasi GPS buruk (lihat CONTRACT.md bagian 8).
+  void publishLocation(
+    double latitude,
+    double longitude,
+    String name,
+    String color, {
+    double? accuracy,
+  }) {
     final userId = _userId;
     if (userId == null || _client == null || !_connected) return;
 
@@ -84,6 +93,7 @@ class MqttService {
       'latitude': latitude,
       'longitude': longitude,
       'color': color,
+      'accuracy': accuracy,
       'timestamp': DateTime.now().toIso8601String(),
     });
     final builder = MqttClientPayloadBuilder()..addString(payload);
